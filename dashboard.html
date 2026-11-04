@@ -404,7 +404,7 @@ a{color:var(--teal);}
     <header>
       <div>
         <h2>Resumen general</h2>
-        <p class="sub">Todas las obras en una tabla, cada una en la moneda de su contrato</p>
+        <p class="sub">Obras con control (utilidad real) y obras históricas (cobranza contra pagos), cada una en la moneda de su contrato</p>
       </div>
       <div class="r-tc" title="Tipo de cambio usado para convertir USD a MXN en los totales. Se guarda en tu Google Sheet de CxP.">
         <span class="r-tc-lbl">USD/MXN</span>
@@ -419,8 +419,8 @@ a{color:var(--teal);}
     <div class="section">
       <div class="section-head">
         <div>
-          <h3 id="r_activasTitle">Obras activas</h3>
-          <p>Utilidad estimada con el <b>costo fijado</b>; si una obra no lo tiene, se usa el <b>costo real</b> y se marca "(real)". El <b>desvío</b> compara el costo real (facturas de proveedores) contra lo fijado: en rojo, vas arriba de lo planeado.</p>
+          <h3 id="r_activasTitle">Obras con control</h3>
+          <p>Obras con costo completo; punto de partida: <b>Trion - Woodside</b> y las obras nuevas. Utilidad estimada con el <b>costo fijado</b>; si no hay, se usa el <b>costo real</b> y se marca "(real)". El <b>desvío</b> compara el costo real (facturas) contra lo fijado: en rojo, vas arriba de lo planeado.</p>
         </div>
       </div>
       <div style="overflow-x:auto;">
@@ -444,34 +444,62 @@ a{color:var(--teal);}
       </div>
     </div>
 
-    <div class="section" id="r_credSection" style="display:none;">
+    <div class="section" id="r_histSection" style="display:none;">
       <div class="section-head">
         <div>
-          <h3>Deuda por crédito / apalancamiento</h3>
-          <p>El crédito no es una obra y no tiene venta: es gasto de las obras y deuda por pagar. Aquí ves cuánto debes, por acreedor.</p>
+          <h3 id="r_histTitle">Obras históricas</h3>
+          <p>Cobranza contra pagos a proveedores; Neto = por cobrar − por pagar. <b>Sin utilidad ni markup</b>: el costo real de estas obras no está completo, así que no se calcula resultado.</p>
         </div>
       </div>
       <div style="overflow-x:auto;">
         <table>
           <thead>
             <tr>
-              <th>Acreedor</th>
+              <th>Obra</th>
               <th>Moneda</th>
-              <th style="text-align:right;">Dispuesto</th>
+              <th style="text-align:right;">Venta</th>
+              <th style="text-align:right;">Cobrado</th>
+              <th style="text-align:right;">% cob.</th>
+              <th style="text-align:right;">Por cobrar</th>
               <th style="text-align:right;">Pagado</th>
-              <th style="text-align:right;">Deuda vigente (por pagar)</th>
+              <th style="text-align:right;">Por pagar</th>
+              <th style="text-align:right;">Neto</th>
+            </tr>
+          </thead>
+          <tbody id="r_histBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section" id="r_credSection" style="display:none;">
+      <div class="section-head">
+        <div>
+          <h3>Crédito y gastos generales</h3>
+          <p>No son obras ni tienen venta: son deuda por pagar y gasto de la empresa. El crédito se cuenta completo como gasto (sin separar capital e interés).</p>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Concepto</th>
+              <th>Moneda</th>
+              <th style="text-align:right;">Total</th>
+              <th style="text-align:right;">Pagado</th>
+              <th style="text-align:right;">Por pagar</th>
             </tr>
           </thead>
           <tbody id="r_credBody"></tbody>
         </table>
       </div>
+      <div class="r-note" id="r_resultado"></div>
     </div>
 
     <div class="section">
       <div class="section-head">
         <div>
           <h3>Resumen por moneda</h3>
-          <p id="r_resumenNote">Utilidad y markup solo de obras con venta y costo capturados. El costo real incluye el crédito.</p>
+          <p id="r_resumenNote"></p>
         </div>
       </div>
       <div style="overflow-x:auto;">
@@ -480,12 +508,11 @@ a{color:var(--teal);}
             <tr>
               <th>Moneda</th>
               <th style="text-align:right;">Venta</th>
-              <th style="text-align:right;">Costo fijado</th>
-              <th style="text-align:right;">Costo real</th>
-              <th style="text-align:right;">Utilidad</th>
-              <th style="text-align:right;">% markup</th>
+              <th style="text-align:right;">Cobrado</th>
               <th style="text-align:right;">Por cobrar</th>
+              <th style="text-align:right;">Pagado</th>
               <th style="text-align:right;">Por pagar</th>
+              <th style="text-align:right;">Posición neta</th>
             </tr>
           </thead>
           <tbody id="r_resumenBody"></tbody>
@@ -1010,6 +1037,10 @@ function renderResumen(){
   const pctTxt = v => v.toFixed(1) + '%';
   const sum = (list, k) => list.reduce((s,r)=>s+r[k],0);
   const esCredito = o => String(o||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim() === 'credito';
+  const R_CON_CONTROL = ['Trion - Woodside'];  // obras con costo completo; las nuevas se agregan aquí
+  const normO = o => String(o||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const esControl = o => R_CON_CONTROL.some(x => normO(x) === normO(o));
+  const esGastoGral = o => normO(o) === 'oficina';
 
   const cierresMap = new Map();
   [...r_cierresCxp, ...r_cierresCxc].forEach(c => { if(c && c.obra && !cierresMap.has(c.obra)) cierresMap.set(c.obra, c.fecha || ''); });
@@ -1024,6 +1055,8 @@ function renderResumen(){
   // pero SÍ es gasto y cuenta por pagar: entra al costo real, al por pagar y descuenta de la utilidad.
   const cred = { MXN: { real:0, pagado:0, porPagar:0 }, USD: { real:0, pagado:0, porPagar:0 } };
   const credAcr = new Map(); // acreedor|moneda -> { acr, m, real, pagado, porPagar }
+  const gg = { MXN: { real:0, pagado:0, porPagar:0 }, USD: { real:0, pagado:0, porPagar:0 } };  // gastos generales (Oficina)
+  const gastosGen = [];  // { m, v, fecha } de crédito y gastos generales, para el resultado de la empresa
   const recs = [];     // una fila por obra y moneda
   const estado = {};   // obra -> { cerrada, fecha, lista, motivo }
   Array.from(obraSet).sort((a,b) => a.localeCompare(b)).forEach(obra => {
@@ -1033,6 +1066,14 @@ function renderResumen(){
         const acr = String(i.proveedor || 'Sin acreedor').trim() || 'Sin acreedor', k = acr + '|' + mon(i.moneda);
         if(!credAcr.has(k)) credAcr.set(k, { acr, m: mon(i.moneda), real: 0, pagado: 0, porPagar: 0 });
         const ca = credAcr.get(k); ca.real += v; if(i.pagada) ca.pagado += v; else ca.porPagar += v;
+        gastosGen.push({ m: mon(i.moneda), v, fecha: String(i.fecha || '').slice(0,10) });
+      });
+      return;
+    }
+    if(esGastoGral(obra)){
+      r_cxpData.invoices.filter(i => i.obra === obra).forEach(i => {
+        const c = gg[mon(i.moneda)], v = num(i.importe); c.real += v; if(i.pagada) c.pagado += v; else c.porPagar += v;
+        gastosGen.push({ m: mon(i.moneda), v, fecha: String(i.fecha || '').slice(0,10) });
       });
       return;
     }
@@ -1046,8 +1087,9 @@ function renderResumen(){
       if(v > 0){ hayVenta = true; saldoTotal += Math.max(0, v - cb); }
     });
     const pendFact = invs.filter(i => !i.pagada).length;
-    const cerrada = cierresMap.has(obra);
-    const lista = !cerrada && hayVenta && saldoTotal < 0.005 && pendFact === 0;
+    const control = esControl(obra);
+    const cerrada = control && cierresMap.has(obra);
+    const lista = control && !cerrada && hayVenta && saldoTotal < 0.005 && pendFact === 0;
     const motivo = lista ? 'Todo cobrado y todas las facturas pagadas'
       : [saldoTotal >= 0.005 ? 'Falta cobrar' : '', pendFact ? pendFact + ' factura(s) por pagar' : ''].filter(Boolean).join(' · ');
     estado[obra] = { cerrada, fecha: cierresMap.get(obra) || '', lista, motivo };
@@ -1062,36 +1104,33 @@ function renderResumen(){
       // Base de la utilidad: cerrada = costo real; activa = costo fijado, y si no hay fijado se usa el real
       const usaReal = !cerrada && !(fijado > 0) && real > 0;
       const costo = (cerrada || usaReal) ? real : fijado;
-      recs.push({ obra, m, venta, cobrado, fijado, real, pagado, costo, cerrada, usaReal, comparable: venta > 0 && costo > 0,
+      recs.push({ obra, m, venta, cobrado, fijado, real, pagado, costo, cerrada, usaReal, control, comparable: control && venta > 0 && costo > 0,
         porCobrar: Math.max(0, venta - cobrado), porPagar: real - pagado });
     });
   });
 
   // ---- Resumen por moneda + total en MXN ----
   const byM = m => {
-    const rs = recs.filter(r => r.m === m), comp = rs.filter(r => r.comparable), c = cred[m];
-    const venta = sum(rs,'venta'), costoBase = sum(comp,'costo') + c.real;
-    const util = sum(comp,'venta') - sum(comp,'costo') - c.real;
-    const cf = rs.filter(r => r.fijado > 0 && r.real > 0);
-    return { m, n: rs.length, hayComp: comp.length > 0, venta, fijado: sum(rs,'fijado'), real: sum(rs,'real') + c.real,
-      util, costoBase, mk: costoBase > 0 ? util / costoBase * 100 : 0,
-      porCobrar: sum(rs,'porCobrar'), porPagar: sum(rs,'porPagar') + c.porPagar, pagado: sum(rs,'pagado') + c.pagado, cobrado: sum(rs,'cobrado'),
-      desv: sum(cf,'real') - sum(cf,'fijado'), desvBase: sum(cf,'fijado'), hayCred: c.real > 0 };
+    const rs = recs.filter(r => r.m === m), ct = rs.filter(r => r.control), comp = ct.filter(r => r.comparable);
+    const costoBase = sum(comp,'costo'), util = sum(comp,'venta') - costoBase;
+    const cf = ct.filter(r => r.fijado > 0 && r.real > 0);
+    const ppProv = sum(rs,'porPagar'), ppCred = cred[m].porPagar, ppGg = gg[m].porPagar, porPagar = ppProv + ppCred + ppGg;
+    const porCobrar = sum(rs,'porCobrar');
+    return { m, n: rs.length, hayComp: comp.length > 0, venta: sum(rs,'venta'), cobrado: sum(rs,'cobrado'), porCobrar,
+      pagado: sum(rs,'pagado') + cred[m].pagado + gg[m].pagado, porPagar, ppProv, ppCred, ppGg, neta: porCobrar - porPagar,
+      util, costoBase, fijado: sum(ct,'fijado'), real: sum(ct,'real'),
+      desv: sum(cf,'real') - sum(cf,'fijado'), desvBase: sum(cf,'fijado'), hayExtra: cred[m].real > 0 || gg[m].real > 0 };
   };
   const S = { MXN: byM('MXN'), USD: byM('USD') };
-  const needTc = S.USD.n > 0 || S.USD.hayCred;
-  const T = {   // total consolidado en MXN
-    venta: S.MXN.venta + conv(S.USD.venta,'USD'), fijado: S.MXN.fijado + conv(S.USD.fijado,'USD'),
-    real: S.MXN.real + conv(S.USD.real,'USD'), util: S.MXN.util + conv(S.USD.util,'USD'),
-    costoBase: S.MXN.costoBase + conv(S.USD.costoBase,'USD'),
-    porCobrar: S.MXN.porCobrar + conv(S.USD.porCobrar,'USD'), porPagar: S.MXN.porPagar + conv(S.USD.porPagar,'USD'),
-    pagado: S.MXN.pagado + conv(S.USD.pagado,'USD'), cobrado: S.MXN.cobrado + conv(S.USD.cobrado,'USD'),
-    desv: S.MXN.desv + conv(S.USD.desv,'USD'), desvBase: S.MXN.desvBase + conv(S.USD.desvBase,'USD')
-  };
+  const needTc = S.USD.n > 0 || S.USD.hayExtra;
+  const T = {};   // total consolidado en MXN
+  ['venta','cobrado','porCobrar','pagado','porPagar','ppProv','ppCred','ppGg','neta','util','costoBase','fijado','real','desv','desvBase']
+    .forEach(k => { T[k] = S.MXN[k] + conv(S.USD[k],'USD'); });
   const tcFalta = needTc && !(tc > 0);
   const mkT = T.costoBase > 0 ? T.util / T.costoBase * 100 : 0;
   const hayComp = S.MXN.hayComp || S.USD.hayComp;
   const clsU = T.util >= 0 ? 'margen-pos' : 'margen-neg';
+  const clsN = T.neta >= 0 ? 'margen-pos' : 'margen-neg';
   const clsD = T.desv > 0.005 ? 'margen-neg' : 'margen-pos';
   const dvPct = T.desvBase > 0 ? T.desv / T.desvBase * 100 : 0;
   const sinTc = '<span class="margen-na">Falta tipo de cambio</span>';
@@ -1103,22 +1142,22 @@ function renderResumen(){
     : `
     <div class="kpi"><div class="lbl">Venta contratada · MXN</div><div class="val">${f(T.venta)}</div>
       <div class="sub">Cobrado ${f(T.cobrado)}</div></div>
-    <div class="kpi kpi-amber"><div class="lbl">Costo real · MXN</div><div class="val">${f(T.real)}</div>
-      <div class="sub">${T.desvBase > 0 ? 'Desvío vs fijado: <b class="'+clsD+'">'+(T.desv>0?'+':'')+f(T.desv)+' ('+pctTxt(dvPct)+')</b>' : 'Sin costo fijado para comparar'}</div></div>
-    <div class="kpi kpi-ok"><div class="lbl">Utilidad total · MXN</div><div class="val ${clsU}">${hayComp ? f(T.util) : '—'}</div>
-      <div class="sub">${hayComp ? pctTxt(mkT) + ' de markup' : 'Falta costo o venta'}</div></div>
     <div class="kpi"><div class="lbl">Por cobrar · MXN</div><div class="val">${f(T.porCobrar)}</div>
-      <div class="sub">de ${f(T.venta)} contratado</div></div>
-    <div class="kpi"><div class="lbl">Por pagar · MXN</div><div class="val">${f(T.porPagar)}</div>
-      <div class="sub">Pagado ${f(T.pagado)}${(cred.MXN.porPagar + conv(cred.USD.porPagar,'USD')) > 0 ? ' · incl. crédito ' + f(cred.MXN.porPagar + conv(cred.USD.porPagar,'USD')) : ''}</div></div>`;
+      <div class="sub">${T.venta > 0 ? pctTxt(T.cobrado / T.venta * 100) + ' cobrado' : '—'}</div></div>
+    <div class="kpi kpi-amber"><div class="lbl">Por pagar · MXN</div><div class="val">${f(T.porPagar)}</div>
+      <div class="sub">Proveedores ${f(T.ppProv)}${T.ppCred > 0 ? ' · crédito ' + f(T.ppCred) : ''}${T.ppGg > 0 ? ' · gastos gen. ' + f(T.ppGg) : ''}</div></div>
+    <div class="kpi"><div class="lbl">Posición neta · MXN</div><div class="val ${clsN}">${f(T.neta)}</div>
+      <div class="sub">Por cobrar − por pagar</div></div>
+    <div class="kpi kpi-ok"><div class="lbl">Utilidad con control · MXN</div><div class="val ${clsU}">${hayComp ? f(T.util) : '—'}</div>
+      <div class="sub">${hayComp ? pctTxt(mkT) + ' de markup' : 'Falta costo o venta'}</div></div>`;
 
   // ---- Tabla de obras activas (todas las monedas juntas) ----
   const body = document.getElementById('r_margenBody');
-  const activas = recs.filter(r => !r.cerrada);
+  const activas = recs.filter(r => r.control && !r.cerrada);
   const cerradas = recs.filter(r => r.cerrada);
   const nLista = new Set(activas.filter(r => estado[r.obra].lista).map(r => r.obra)).size;
   const nObrasAct = new Set(activas.map(r => r.obra)).size;
-  document.getElementById('r_activasTitle').innerHTML = 'Obras activas · ' + nObrasAct + (nLista ? ' <span class="pill pill-teal" style="margin-left:6px;">' + nLista + ' lista(s) para cerrar</span>' : '');
+  document.getElementById('r_activasTitle').innerHTML = 'Obras con control · ' + nObrasAct + (nLista ? ' <span class="pill pill-teal" style="margin-left:6px;">' + nLista + ' lista(s) para cerrar</span>' : '');
   const badge = m => `<span class="badge-cur" style="background:${m==='USD'?'var(--amber-soft)':'var(--teal-soft)'};color:${m==='USD'?'var(--amber)':'var(--teal)'};">${m}</span>`;
   const estadoCell = (r, first) => {
     if(!first) return '<td></td>';
@@ -1126,7 +1165,7 @@ function renderResumen(){
     return `<td>${e.lista ? '<span class="pill pill-teal" title="'+r_escapeHtml(e.motivo)+'">Lista para cerrar</span>' : '<span class="pill pill-amber" title="'+r_escapeHtml(e.motivo)+'">En curso</span>'} <button class="btn ${e.lista?'btn-primary':''}" data-ra="cerrar" data-obra="${o}" style="padding:3px 9px;font-size:11px;">Cerrar</button></td>`;
   };
   if(!activas.length){
-    body.innerHTML = `<tr><td colspan="10" class="empty" style="padding:22px;">No hay obras activas con datos. Captura costo (CxP) y contratos (CxC).</td></tr>`;
+    body.innerHTML = `<tr><td colspan="10" class="empty" style="padding:22px;">No hay obras con control todavía. Captura el contrato (CxC) y el costo (CxP) de Trion - Woodside.</td></tr>`;
   } else {
     const seen = new Set();
     body.innerHTML = activas.map(r => {
@@ -1146,41 +1185,75 @@ function renderResumen(){
     }).join('');
   }
 
-  // ---- Resumen por moneda (abajo de la tabla) ----
-  const sumRow = (label, x, bold, mmark) => {
-    const cls = x.util >= 0 ? 'margen-pos' : 'margen-neg';
-    return `<tr class="${bold?'totals-row':''}"><td>${label}</td>
-      <td class="num">${f(x.venta)}</td><td class="num">${f(x.fijado)}</td><td class="num">${f(x.real)}</td>
-      ${x.hayComp ? `<td class="num ${cls}">${f(x.util)}</td><td class="num ${cls}">${pctTxt(x.costoBase > 0 ? x.util / x.costoBase * 100 : 0)}</td>` : '<td class="num margen-na" colspan="2">Falta costo o venta</td>'}
-      <td class="num">${f(x.porCobrar)}</td><td class="num">${f(x.porPagar)}</td></tr>`;
-  };
+  // ---- Obras históricas: cobranza contra pagos (sin utilidad) ----
+  const hist = recs.filter(r => !r.control);
+  const histSec = document.getElementById('r_histSection');
+  histSec.style.display = hist.length ? '' : 'none';
+  if(hist.length){
+    const nH = new Set(hist.map(r => r.obra)).size;
+    document.getElementById('r_histTitle').textContent = 'Obras históricas · ' + nH;
+    const netCls = v => v >= 0 ? 'margen-pos' : 'margen-neg';
+    const hRow = (label, m, x, bold) => `<tr class="${bold?'totals-row':''}"><td>${label}</td><td>${m}</td>
+      <td class="num">${f(x.venta)}</td><td class="num">${f(x.cobrado)}</td><td class="num">${x.venta > 0 ? pctTxt(x.cobrado / x.venta * 100) : '—'}</td>
+      <td class="num">${x.porCobrar > 0 ? f(x.porCobrar) : '—'}</td><td class="num">${f(x.pagado)}</td><td class="num">${x.porPagar > 0 ? f(x.porPagar) : '—'}</td>
+      <td class="num ${netCls(x.porCobrar - x.porPagar)}">${f(x.porCobrar - x.porPagar)}</td></tr>`;
+    const seenH = new Set();
+    let hh = hist.map(r => { const first = !seenH.has(r.obra); seenH.add(r.obra);
+      return hRow(first ? '<b>'+r_escapeHtml(r.obra)+'</b>' : '<span class="margen-na">'+r_escapeHtml(r.obra)+'</span>', badge(r.m), r, false); }).join('');
+    const hm = m => { const rs = hist.filter(r => r.m === m); return { venta: sum(rs,'venta'), cobrado: sum(rs,'cobrado'), porCobrar: sum(rs,'porCobrar'), pagado: sum(rs,'pagado'), porPagar: sum(rs,'porPagar') }; };
+    const HM = { MXN: hm('MXN'), USD: hm('USD') };
+    ['MXN','USD'].forEach(m => { if(hist.some(r => r.m === m)) hh += hRow('Total ' + m, badge(m), HM[m], true); });
+    if(hist.some(r => r.m === 'USD') && hist.some(r => r.m === 'MXN') && !tcFalta){
+      const HT = {}; ['venta','cobrado','porCobrar','pagado','porPagar'].forEach(k => { HT[k] = HM.MXN[k] + conv(HM.USD[k],'USD'); });
+      hh += hRow('Total en MXN <span class="margen-na" style="font-weight:400;">(TC ' + tc.toFixed(4) + ')</span>', 'MXN', HT, true);
+    }
+    document.getElementById('r_histBody').innerHTML = hh;
+  }
+
+  // ---- Resumen por moneda (todas las obras + crédito + gastos generales) ----
+  const sumRow = (label, x, bold) => `<tr class="${bold?'totals-row':''}"><td>${label}</td>
+      <td class="num">${f(x.venta)}</td><td class="num">${f(x.cobrado)}</td><td class="num">${f(x.porCobrar)}</td>
+      <td class="num">${f(x.pagado)}</td><td class="num">${f(x.porPagar)}</td><td class="num ${x.neta >= 0 ? 'margen-pos' : 'margen-neg'}">${f(x.neta)}</td></tr>`;
   const rb = [];
-  ['MXN','USD'].forEach(m => { if(S[m].n || S[m].hayCred) rb.push(sumRow(badge(m), S[m], false)); });
+  ['MXN','USD'].forEach(m => { if(S[m].n || S[m].hayExtra) rb.push(sumRow(badge(m), S[m], false)); });
   if(needTc){
     rb.push(tcFalta
-      ? `<tr class="totals-row"><td>Total en MXN</td><td colspan="7" class="margen-na">Captura el tipo de cambio USD/MXN para consolidar.</td></tr>`
-      : sumRow('Total en MXN <span class="margen-na" style="font-weight:400;">(TC ' + tc.toFixed(4) + ')</span>', { ...T, hayComp }, true));
+      ? `<tr class="totals-row"><td>Total en MXN</td><td colspan="6" class="margen-na">Captura el tipo de cambio USD/MXN para consolidar.</td></tr>`
+      : sumRow('Total en MXN <span class="margen-na" style="font-weight:400;">(TC ' + tc.toFixed(4) + ')</span>', T, true));
   }
-  document.getElementById('r_resumenBody').innerHTML = rb.length ? rb.join('') : `<tr><td colspan="8" class="empty" style="padding:18px;">Sin datos todavía.</td></tr>`;
-  const credTxt = ['MXN','USD'].filter(m => cred[m].real > 0).map(m => `${m}: total ${f(cred[m].real)} · pagado ${f(cred[m].pagado)} · por pagar ${f(cred[m].porPagar)}`).join('  |  ');
-  document.getElementById('r_resumenNote').innerHTML = 'Utilidad y markup solo de obras con venta y costo capturados. El costo real incluye el <b>crédito / apalancamiento</b> (gasto general de las obras, sin venta propia)' + (credTxt ? ' — ' + credTxt : '') + '.';
+  document.getElementById('r_resumenBody').innerHTML = rb.length ? rb.join('') : `<tr><td colspan="7" class="empty" style="padding:18px;">Sin datos todavía.</td></tr>`;
+  document.getElementById('r_resumenNote').innerHTML = 'Cobranza contra pagos de todas las obras. "Por pagar" incluye proveedores, <b>crédito</b> y <b>gastos generales</b> (Oficina). La utilidad solo se calcula en las obras con control.';
 
-  // ---- Deuda por crédito / apalancamiento ----
+  // ---- Crédito y gastos generales ----
   const credSec = document.getElementById('r_credSection');
-  const hayCredito = cred.MXN.real > 0 || cred.USD.real > 0;
+  const hayCredito = S.MXN.hayExtra || S.USD.hayExtra;
   credSec.style.display = hayCredito ? '' : 'none';
   if(hayCredito){
     const rowsC = Array.from(credAcr.values()).sort((x,y) => (x.m === y.m ? y.porPagar - x.porPagar : x.m.localeCompare(y.m)));
-    let html = rowsC.map(x => `<tr><td><b>${r_escapeHtml(x.acr)}</b></td><td>${badge(x.m)}</td><td class="num">${f(x.real)}</td><td class="num">${f(x.pagado)}</td><td class="num ${x.porPagar > 0 ? 'margen-neg' : ''}"><b>${f(x.porPagar)}</b></td></tr>`).join('');
-    ['MXN','USD'].filter(m => cred[m].real > 0).forEach(m => {
-      html += `<tr class="totals-row"><td>Total ${m}</td><td>${badge(m)}</td><td class="num">${f(cred[m].real)}</td><td class="num">${f(cred[m].pagado)}</td><td class="num"><b>${f(cred[m].porPagar)}</b></td></tr>`;
-    });
-    if(cred.MXN.real > 0 && cred.USD.real > 0){
+    const cRow = (label, m, x, bold) => `<tr class="${bold?'totals-row':''}"><td>${label}</td><td>${m}</td><td class="num">${f(x.real)}</td><td class="num">${f(x.pagado)}</td><td class="num ${(!bold && x.porPagar > 0) ? 'margen-neg' : ''}"><b>${f(x.porPagar)}</b></td></tr>`;
+    let html = rowsC.map(x => cRow('<b>Crédito · ' + r_escapeHtml(x.acr) + '</b>', badge(x.m), x, false)).join('');
+    ['MXN','USD'].forEach(m => { if(gg[m].real > 0) html += cRow('<b>Gastos generales · Oficina</b>', badge(m), gg[m], false); });
+    const ex = m => ({ real: cred[m].real + gg[m].real, pagado: cred[m].pagado + gg[m].pagado, porPagar: cred[m].porPagar + gg[m].porPagar });
+    ['MXN','USD'].filter(m => cred[m].real + gg[m].real > 0).forEach(m => { html += cRow('Total ' + m, badge(m), ex(m), true); });
+    if(cred.MXN.real + gg.MXN.real > 0 && cred.USD.real + gg.USD.real > 0){
       html += tcFalta
         ? `<tr class="totals-row"><td>Total en MXN</td><td colspan="4" class="margen-na">Captura el tipo de cambio USD/MXN para consolidar.</td></tr>`
-        : `<tr class="totals-row"><td>Total en MXN <span class="margen-na" style="font-weight:400;">(TC ${tc.toFixed(4)})</span></td><td></td><td class="num">${f(cred.MXN.real + conv(cred.USD.real,'USD'))}</td><td class="num">${f(cred.MXN.pagado + conv(cred.USD.pagado,'USD'))}</td><td class="num"><b>${f(cred.MXN.porPagar + conv(cred.USD.porPagar,'USD'))}</b></td></tr>`;
+        : cRow('Total en MXN <span class="margen-na" style="font-weight:400;">(TC ' + tc.toFixed(4) + ')</span>', 'MXN',
+            { real: ex('MXN').real + conv(ex('USD').real,'USD'), pagado: ex('MXN').pagado + conv(ex('USD').pagado,'USD'), porPagar: ex('MXN').porPagar + conv(ex('USD').porPagar,'USD') }, true);
     }
     document.getElementById('r_credBody').innerHTML = html;
+  }
+  // Resultado de la empresa desde que arrancó el control (primera factura de una obra con control)
+  const resEl = document.getElementById('r_resultado');
+  const fechasCtl = r_cxpData.invoices.filter(i => esControl(i.obra)).map(i => String(i.fecha || '').slice(0,10)).filter(Boolean).sort();
+  const inicioCtl = fechasCtl[0] || '';
+  if(!inicioCtl){ resEl.innerHTML = ''; }
+  else if(tcFalta){ resEl.innerHTML = 'Resultado de la empresa desde ' + inicioCtl.split('-').reverse().join('/') + ': captura el tipo de cambio para calcularlo.'; }
+  else if(!hayComp){ resEl.innerHTML = 'Resultado de la empresa: falta venta o costo en las obras con control.'; }
+  else {
+    const ggDesde = gastosGen.filter(g => g.fecha >= inicioCtl).reduce((s,g) => s + conv(g.v, g.m), 0);
+    const res = T.util - ggDesde, cr = res >= 0 ? 'margen-pos' : 'margen-neg';
+    resEl.innerHTML = 'Resultado de la empresa desde <b>' + inicioCtl.split('-').reverse().join('/') + '</b> (inicio del control): utilidad de obras con control ' + f(T.util) + ' − crédito y gastos generales de ese periodo ' + f(ggDesde) + ' = <b class="' + cr + '">' + f(res) + '</b>';
   }
 
   // ---- Obras cerradas (costo real) ----
